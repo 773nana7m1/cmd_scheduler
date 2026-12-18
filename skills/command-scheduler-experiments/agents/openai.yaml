@@ -1,0 +1,4 @@
+interface:
+  display_name: "组合优化实验调度"
+  short_description: "基于 command_scheduler 生成求解器批量实验脚本并处理退出清理"
+  default_prompt: "使用 $command-scheduler-experiments 为这个求解器生成 Python 批量实验脚本，将附加参数放在末尾的引号中。"

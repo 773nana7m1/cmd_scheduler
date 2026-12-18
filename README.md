@@ -41,6 +41,13 @@ project’s packaging configuration.
 On systems without `numactl`, use `numa_policy="none"`; the scheduler will
 still use `taskset` to pin workers to distinct physical cores.
 
+When cloning this repository, use `command_scheduler` as the checkout directory
+name so the package import and test commands below work unchanged:
+
+```bash
+git clone https://github.com/773nana7m1/cmd_scheduler.git command_scheduler
+```
+
 ## Minimal example
 
 ```python
@@ -237,6 +244,74 @@ adaptive experiment needs it.
 A scheduler instance can be reused for sequential `run()` calls. Concurrent
 calls on the same instance are rejected.
 
+## Experiment-generation skill
+
+The bundled [command-scheduler-experiments skill](skills/command-scheduler-experiments/SKILL.md)
+generates Python experiment scripts using this package. It provides a reusable
+runner template, a script generator, and mock-solver smoke checks. Solver
+command construction, output parsing, and summary columns are adapted when a
+script is generated.
+
+To install the skill locally, run from this repository:
+
+```bash
+mkdir -p "${CODEX_HOME:-$HOME/.codex}/skills"
+cp -R skills/command-scheduler-experiments "${CODEX_HOME:-$HOME/.codex}/skills/"
+```
+
+To generate a script directly:
+
+```bash
+python3 skills/command-scheduler-experiments/scripts/create_experiment.py \
+  --name my-solver \
+  --scheduler-root "$PWD" \
+  --output /absolute/project/experiments/run_my_solver.py
+```
+
+Generated scripts require `--solver`, `--instances`, `--output`, and
+`--timeout`. They also accept concurrency, instance filters, NUMA placement,
+and a dry-run option. Put solver-specific arguments last as one quoted string:
+
+```bash
+python3 /absolute/project/experiments/run_my_solver.py \
+  --solver /absolute/bin/solver \
+  --instances /absolute/data \
+  --output /absolute/results --run-name setting-a \
+  --timeout 310 --jobs 4 --pattern '*.opb' --recursive \
+  --dry-run \
+  -- '--solver-option value'
+```
+
+Replace the example solver option with the solver's actual syntax. The
+default command is `[solver, instance, *extra_args]`; a command template can
+change that order without changing the experiment script's trailing-argument
+interface. A template contains one standalone `{extra_args}` token:
+
+```text
+{solver} {extra_args} -i {instance} -o {task_dir}/solution.txt
+```
+
+Both the template and extra arguments support task-path placeholders. They
+are tokenized before path expansion, so paths containing spaces remain single
+arguments. Single-dash options, double-dash options, and `key=value` arguments
+are preserved. Commands are executed as argument arrays.
+
+`--output` names a parent directory. Each run creates a new
+`YYYYmmdd_HHMMSS_ffffff_label/` directory with `log/` and `artifacts/`
+subdirectories; `results.csv`, `results.jsonl`, `tasks.jsonl`, and `run.json`
+are written alongside them. Each task has its own working directory and
+log files. Summary columns, parsing, filenames, and directory naming can be
+adapted independently to an experiment's requirements.
+
+The template checkpoints completed results and routes SIGINT/SIGTERM through
+the scheduler's exception cleanup. It requires a finite external cutoff for
+every task. See the skill's [adaptation notes](skills/command-scheduler-experiments/references/solver-adaptation.md)
+for the current process-cleanup boundaries and output semantics.
+
+The skill retains a machine-local scheduler path as its default. Pass
+`--scheduler-root` to the generator or generated runner when using another
+checkout, as in the generation example above.
+
 ## Tests
 
 From the directory containing this repository:
@@ -250,6 +325,19 @@ working directory handling, CPU affinity, NUMA pool balancing, SMT-sibling
 rejection, task cutoff overrides, process-group timeout cleanup, callback
 failure cleanup, result ordering, and scheduler reuse.
 
+To check the skill's generated runner with short mock tasks, run from this
+repository:
+
+```bash
+python3 skills/command-scheduler-experiments/scripts/smoke_test.py \
+  --scheduler-root "$PWD"
+```
+
+These checks cover quoted arguments, command templates, task-specific output
+files, timestamped directories, custom summary columns, hard timeouts,
+SIGINT/SIGTERM, repeated stop signals, and callback failures. They do not run
+an experiment dataset.
+
 ## Project layout
 
 ```text
@@ -258,6 +346,12 @@ command_scheduler/
 ├── scheduler.py             # process lifecycle and worker scheduling
 ├── topology.py              # CPU/NUMA topology discovery
 ├── tests/                   # unit and Linux integration tests
+├── skills/command-scheduler-experiments/
+│   ├── SKILL.md              # experiment-generation workflow
+│   ├── agents/openai.yaml    # skill interface metadata
+│   ├── assets/experiment.py  # reusable Python runner template
+│   ├── scripts/             # generator and mock-solver smoke checks
+│   └── references/           # solver adaptation and execution boundaries
 ├── README.md
 └── .gitignore
 ```
